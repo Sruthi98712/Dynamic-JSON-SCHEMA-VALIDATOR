@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dynamic JSON Playground</title>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body {
+  margin:0; padding:0; font-family:'Fira Code', monospace;
+  height:100vh; display:flex; justify-content:center; align-items:flex-start;
+  background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+  color:#fff; padding:20px;
+}
+.container {
+  background: rgba(0,0,0,0.95); padding:30px; border-radius:25px; width:95%; max-width:1000px;
+  box-shadow:0 20px 50px rgba(0,255,255,0.3); display:flex; flex-direction:column; gap:20px;
+}
+h1 {
+  text-align:center; font-size:2.8em;
+  background: linear-gradient(90deg,#00f5a0,#00d9ff); 
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; margin:0;
+}
+#editor, #schema-editor {
+  width:100%; height:350px; padding:15px; border-radius:15px; font-size:16px; 
+  background: rgba(0,0,0,0.1); color:#00ffea; border:none; outline:none; resize:vertical;
+  box-shadow: inset 0 0 15px rgba(0,255,255,0.2); font-family:'Fira Code', monospace; transition: 0.3s;
+}
+#editor.invalid, #schema-editor.invalid { box-shadow: inset 0 0 15px rgba(255,77,77,0.8);}
+#editor.valid, #schema-editor.valid { box-shadow: inset 0 0 15px rgba(0,255,127,0.8);}
+.editors-wrapper {
+  display: flex; gap: 20px; flex-wrap: wrap;
+}
+.editor-group {
+  flex: 1; min-width: 300px; display: flex; flex-direction: column; gap: 10px;
+}
+label {
+  font-size: 0.9em; color: #00d9ff; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;
+}
+button {
+  padding:12px 20px; font-weight:bold; border:none; border-radius:12px; cursor:pointer;
+  font-size:0.9em; background: linear-gradient(45deg,#00f5a0,#00d9ff); color:#000; transition:0.3s;
+  flex: 1; min-width: 120px;
+}
+button:hover { transform:scale(1.05); background: linear-gradient(45deg,#ff6ec7,#ffdd00); }
+#console {
+  background: rgba(0,0,0,0.7); min-height:120px; border-radius:15px; padding:15px;
+  font-size:14px; overflow-y:auto; color:#fff; white-space:pre-wrap; border-left: 5px solid #00d9ff;
+}
+.converter-box {
+  background: rgba(0, 255, 255, 0.05); padding:15px; border-radius:15px; border: 1px solid rgba(0, 255, 255, 0.1);
+  display: flex; flex-direction: column; gap: 10px;
+}
+select {
+  padding: 11px; border-radius: 12px; background: #0f2027; color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.5); 
+  outline: none; flex: 1; font-family: 'Fira Code', monospace; cursor: pointer;
+}
+select:hover { border-color: #00f5a0; }
+#confettiCanvas{ position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:9999;}
+</style>
+</head>
+<body>
+<canvas id="confettiCanvas"></canvas>
+<div class="container">
+<h1>Dynamic JSON Playground</h1>
+  <div class="editors-wrapper">
+    <div class="editor-group">
+      <label for="editor">JSON Input</label>
+      <textarea id="editor" placeholder='{ "name": "Alice", "age": 28 }'></textarea>
+    </div>
+    <div class="editor-group">
+      <label for="schema-editor">JSON Schema</label>
+      <textarea id="schema-editor" placeholder='{ "type": "object", "properties": { "name": { "type": "string" } } }'></textarea>
+    </div>
+  </div>
+
+  <!-- Buttons -->
+  <div style="display:flex; flex-wrap:wrap; gap:10px;">
+    <button onclick="validateJSON()">Validate</button>
+    <button onclick="loadSample()">Load Sample</button>
+    <button onclick="formatJSON()">Format JSON</button>
+    <button onclick="exportJSON()">Export JSON</button>
+    <button onclick="clearAll()">Clear All</button>
+  </div>
+
+<!-- Update field form -->
+<div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+  <input type="text" id="fieldKey" placeholder="Field key (e.g., name or address.city)">
+  <input type="text" id="fieldValue" placeholder="New value">
+  <button onclick="updateField()">Update Field</button>
+</div>
+
+<!-- Delete field form -->
+<div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
+  <input type="text" id="deleteKey" placeholder="Field key to delete (e.g., age or address.city)">
+  <button onclick="deleteField()">Delete Field</button>
+</div>
+
+
+
+<div id="console">Validation results appear here.</div>
+</div>
+
+<script>
+// Confetti animation
+const canvas=document.getElementById('confettiCanvas'); 
+const ctx=canvas.getContext('2d'); 
+canvas.width=window.innerWidth; canvas.height=window.innerHeight; 
+let confettiParticles=[];
+
+function triggerConfetti(){
+  confettiParticles=[];
+  for(let i=0;i<150;i++){
+    confettiParticles.push({
+      x:Math.random()*canvas.width,
+      y:Math.random()*canvas.height-50,
+      r:Math.random()*6+4,
+      d:Math.random()*15+5,
+      color:`hsl(${Math.random()*360},100%,50%)`,
+      tilt:Math.random()*10-10,
+      tiltAngleIncrement:Math.random()*0.07+0.05,
+      tiltAngle:0
+    });
+  }
+  requestAnimationFrame(drawConfetti);
+  setTimeout(()=>{confettiParticles=[]; ctx.clearRect(0,0,canvas.width,canvas.height);},3000);
+}
+
+function drawConfetti(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  confettiParticles.forEach(p=>{
+    p.tiltAngle+=p.tiltAngleIncrement;
+    p.y+=Math.cos(p.d)+1+p.r/2;
+    p.x+=Math.sin(p.d);
+    p.tilt=Math.sin(p.tiltAngle)*15;
+    ctx.beginPath();
+    ctx.lineWidth=p.r;
+    ctx.strokeStyle=p.color;
+    ctx.moveTo(p.x+p.tilt+p.r/2,p.y);
+    ctx.lineTo(p.x+p.tilt,p.y+p.tilt+p.r/2);
+    ctx.stroke();
+  });
+  if(confettiParticles.length>0) requestAnimationFrame(drawConfetti);
+}
+
+window.addEventListener('resize',()=>{ canvas.width=window.innerWidth; canvas.height=window.innerHeight; });
+
+// Load JSON examples
+// Clear current editors
+function clearAll() {
+  document.getElementById('editor').value = '';
+  document.getElementById('schema-editor').value = '';
+  document.getElementById('console').innerHTML = 'Validation results appear here.';
+  document.getElementById('editor').classList.remove('invalid', 'valid');
+  document.getElementById('schema-editor').classList.remove('invalid', 'valid');
+}
+
+// Load dynamic sample
+function loadSample() {
+  const sampleJSON = {
+    "user": {
+      "name": "Alice Johnson",
+      "age": 28,
+      "hobbies": ["reading", "cycling"],
+      "address": {
+        "city": "San Francisco",
+        "zip": "94105"
+      }
+    }
+  };
+  const sampleSchema = {
+    "type": "object",
+    "required": ["user"],
+    "properties": {
+      "user": {
+        "type": "object",
+        "required": ["name", "age", "address"],
+        "properties": {
+          "name": { "type": "string" },
+          "age": { "type": "number" },
+          "hobbies": { 
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "address": {
+            "type": "object",
+            "required": ["city"],
+            "properties": {
+              "city": { "type": "string" },
+              "zip": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  };
+  document.getElementById('editor').value = JSON.stringify(sampleJSON, null, 2);
+  document.getElementById('schema-editor').value = JSON.stringify(sampleSchema, null, 2);
+  validateJSON();
+}
+
+// Dynamic Validation Engine
+function validateJSON() {
+    const editor = document.getElementById('editor');
+    const schemaEditor = document.getElementById('schema-editor');
+    const consoleDiv = document.getElementById('console');
+    
+    consoleDiv.innerHTML = 'Validating...';
+    editor.classList.remove('invalid', 'valid');
+    schemaEditor.classList.remove('invalid', 'valid');
+
+    let data, schema;
+
+    try {
+        data = JSON.parse(editor.value || '{}');
+    } catch (e) {
+        consoleDiv.innerHTML = '❌ JSON Syntax Error: ' + e.message;
+        editor.classList.add('invalid');
+        return;
+    }
+
+    try {
+        schema = JSON.parse(schemaEditor.value || '{}');
+    } catch (e) {
+        consoleDiv.innerHTML = '❌ Schema Syntax Error: ' + e.message;
+        schemaEditor.classList.add('invalid');
+        return;
+    }
+
+    const errors = [];
+    performValidation(data, schema, "", errors);
+
+    if (errors.length === 0) {
+        consoleDiv.innerHTML = '✅ JSON is valid against the schema!';
+        editor.classList.add('valid');
+        schemaEditor.classList.add('valid');
+        triggerConfetti();
+    } else {
+        consoleDiv.innerHTML = "❌ Validation Errors:\n" + errors.join("\n");
+        editor.classList.add('invalid');
+    }
+}
+
+// Recursive validation helper
+function performValidation(data, schema, path, errors) {
+    if (!schema || typeof schema !== 'object' || Object.keys(schema).length === 0) return;
+
+    const displayPath = path || "root";
+
+    // Check type
+    if (schema.type) {
+        const actualType = Array.isArray(data) ? "array" : typeof data;
+        const expectedType = schema.type;
+
+        let typeMatch = (actualType === expectedType);
+        if (expectedType === "number" && actualType === "number") typeMatch = true;
+        if (expectedType === "integer") typeMatch = Number.isInteger(data);
+
+        if (!typeMatch) {
+            errors.push(`${displayPath} should be ${expectedType} (found ${actualType})`);
+            return;
+        }
+    }
+
+    // Object validation
+    if (schema.type === "object" || (!schema.type && schema.properties)) {
+        if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+            if (schema.type) errors.push(`${displayPath} should be object`);
+            return;
+        }
+
+        // Required fields
+        if (schema.required && Array.isArray(schema.required)) {
+            schema.required.forEach(field => {
+                if (!(field in data)) {
+                    errors.push(`${displayPath}.${field} is required`);
+                }
+            });
+        }
+
+        // Properties
+        if (schema.properties) {
+            for (const key in schema.properties) {
+                if (key in data) {
+                    performValidation(data[key], schema.properties[key], (path ? `${path}.${key}` : key), errors);
+                }
+            }
+        }
+    }
+
+    // Array validation
+    if (schema.type === "array" && Array.isArray(data)) {
+        if (schema.items) {
+            data.forEach((item, index) => {
+                performValidation(item, schema.items, `${displayPath}[${index}]`, errors);
+            });
+        }
+    }
+}
+
+// Format JSON
+function formatJSON(){
+  const editor=document.getElementById('editor'); 
+  try{ const json=JSON.parse(editor.value); editor.value=JSON.stringify(json,null,2); }
+  catch(e){ alert('Invalid JSON, cannot format.'); }
+}
+
+// Export JSON
+function exportJSON(){
+  const editor=document.getElementById('editor');
+  const blob=new Blob([editor.value],{type:"application/json"});
+  const link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download='data.json'; link.click();
+}
+
+// Update any field with limitations
+function updateField() {
+    const editor = document.getElementById('editor');
+    let json;
+
+    try {
+        json = JSON.parse(editor.value);
+    } catch (e) {
+        alert("Invalid JSON. Cannot update field.");
+        return;
+    }
+
+    const keyInput = document.getElementById('fieldKey').value.trim();
+    const valueInput = document.getElementById('fieldValue').value.trim();
+
+    if (!keyInput) {
+        alert("Please enter a key.");
+        return;
+    }
+
+    const keys = keyInput.split('.');
+    let temp = json;
+    for (let i = 0; i < keys.length - 1; i++) {
+        if (!temp[keys[i]]) temp[keys[i]] = {};
+        temp = temp[keys[i]];
+    }
+
+    const lastKey = keys[keys.length - 1];
+    let newValue = valueInput;
+    if (!isNaN(valueInput) && valueInput !== "") newValue = Number(valueInput);
+
+    // Limitations
+    if (lastKey === "name" && typeof newValue === "string" && newValue.trim().length < 2) {
+        alert("Name must have at least 2 characters.");
+        return;
+    }
+    if (lastKey === "age" && (newValue < 1 || newValue > 120)) {
+        alert("Age must be between 1 and 120.");
+        return;
+    }
+    if (lastKey === "gender" && !["male","female"].includes(String(newValue).toLowerCase())) {
+        alert("Gender must be male or female.");
+        return;
+    }
+    if (lastKey === "zip" && !/^\d{5}$/.test(String(newValue))) {
+        alert("ZIP code must be 5 digits.");
+        return;
+    }
+    if (Object.keys(json).length >= 10 && !json.hasOwnProperty(lastKey)) {
+        alert("Maximum of 10 root-level fields allowed.");
+        return;
+    }
+
+    temp[lastKey] = newValue;
+    editor.value = JSON.stringify(json, null, 2);
+    validateJSON();
+}
+
+// Delete any field
+function deleteField() {
+    const editor = document.getElementById('editor');
+    let json;
+
+    try {
+        json = JSON.parse(editor.value);
+    } catch (e) {
+        alert("Invalid JSON. Cannot delete field.");
+        return;
+    }
+
+    const keyInput = document.getElementById('deleteKey').value.trim();
+    if (!keyInput) {
+        alert("Please enter a key to delete.");
+        return;
+    }
+
+    const keys = keyInput.split('.');
+    let temp = json;
+    for (let i = 0; i < keys.length - 1; i++) {
+        if (!temp[keys[i]]) {
+            alert("Field does not exist.");
+            return;
+        }
+        temp = temp[keys[i]];
+    }
+
+    const lastKey = keys[keys.length - 1];
+    if (temp.hasOwnProperty(lastKey)) {
+        delete temp[lastKey];
+        editor.value = JSON.stringify(json, null, 2);
+        validateJSON();
+    } else {
+        alert("Field does not exist.");
+    }
+}
+
+// --- Universal Data Format Converter Logic ---
+
+function detectInputFormat(input) {
+    const trimmed = input.trim();
+    if (!trimmed) return "unknown";
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) return "json";
+    
+    const lines = trimmed.split('\n');
+    if (lines.length > 1 && lines[0].includes(',') && lines[1].includes(',')) return "csv";
+    
+    const kvPattern = /^[\w.-]+\s*[:=]\s*.+$/;
+    if (lines.every(l => !l.trim() || kvPattern.test(l.trim()))) return "kv";
+    
+    if (lines.every(l => !l.trim() || l.trim().startsWith('-'))) return "list";
+    
+    return "text";
+}
+
+function parseToIntermediate(input, type) {
+    const lines = input.trim().split('\n').filter(l => l.trim());
+    
+    if (type === "json") return JSON.parse(input);
+    
+    if (type === "csv") {
+        const headers = lines[0].split(',').map(h => h.trim());
+        return lines.slice(1).map(line => {
+            const values = line.split(',').map(v => v.trim());
+            const obj = {};
+            headers.forEach((h, i) => obj[h] = values[i]);
+            return obj;
+        });
+    }
+    
+    if (type === "kv") {
+        const obj = {};
+        lines.forEach(line => {
+            const parts = line.includes(':') ? line.split(':') : line.split('=');
+            if (parts.length >= 2) {
+                const key = parts[0].trim();
+                const value = parts.slice(1).join(':').trim(); 
+                obj[key] = isNaN(value) ? value : Number(value);
+            }
+        });
+        return obj;
+    }
+    
+    if (type === "list") {
+        return lines.map(l => l.replace(/^-/, '').trim());
+    }
+    
+    return { text: input };
+}
+
+</script>
+</body>
+</html>
